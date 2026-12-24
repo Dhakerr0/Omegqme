@@ -1,0 +1,6 @@
+{
+  "name": "omegame",
+  "description": "Unified video game deal tracker, free premium game giveaway claim hub, and AI-powered review aggregator with cloud sync and offline cache.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

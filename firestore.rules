@@ -1,0 +1,524 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidServerTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidRegion(region) {
+      return region in ['USD', 'EUR', 'GBP', 'INR'];
+    }
+
+    function isValidPlatform(platform) {
+      return platform in ['PC', 'PS5', 'Xbox', 'Switch', 'Mobile', 'Cross-Play'];
+    }
+
+    function isValidCommunityTag(tag) {
+      return tag in ['LFG', 'Tip', 'Squad', 'Review'];
+    }
+
+    function isValidThemeId(id) {
+      return id in ['mint', 'steel', 'amber', 'crimson', 'slate_light', 'emerald', 'cobalt', 'copper', 'mono'];
+    }
+
+    function isValidAdFreePlan(plan) {
+      return plan in ['none', 'coin_30d', 'monthly', 'yearly', 'lifetime'];
+    }
+
+    function isValidChatRoomType(roomType) {
+      return roomType in ['group', 'private'];
+    }
+
+    function isChatRoomReadable(roomId) {
+      let room = get(/databases/$(database)/documents/chatRooms/$(roomId)).data;
+      return room.isPublic == true || request.auth.uid in room.memberIds;
+    }
+
+    function isChatRoomWritable(roomId) {
+      let room = get(/databases/$(database)/documents/chatRooms/$(roomId)).data;
+      return (room.roomType == 'group' && room.isPublic == true) ||
+             request.auth.uid in room.memberIds;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('accountNumber' in data) || (data.accountNumber is int && data.accountNumber >= 0 && data.accountNumber <= 999999999999)) &&
+             (!('accountId' in data) || (data.accountId is string && data.accountId.size() >= 9 && data.accountId.size() <= 18 && data.accountId.matches('^[0-9]{9,18}$'))) &&
+             isOptString(data, 'email', 254) &&
+             isOptString(data, 'photoUrl', 1000) &&
+             data.preferredRegion is string && isValidRegion(data.preferredRegion) &&
+             (data.totalSavedUsd is number) && data.totalSavedUsd >= 0 && data.totalSavedUsd <= 1000000 &&
+             (!('coinBalance' in data) || (data.coinBalance is int && data.coinBalance >= 0 && data.coinBalance <= 10000000)) &&
+             (!('totalAdsWatched' in data) || (data.totalAdsWatched is int && data.totalAdsWatched >= 0 && data.totalAdsWatched <= 1000000)) &&
+             (!('dailyAdsWatched' in data) || (data.dailyAdsWatched is int && data.dailyAdsWatched >= 0 && data.dailyAdsWatched <= 10000)) &&
+             isOptString(data, 'lastAdDayKey', 16) &&
+             (!('claimedMilestones' in data) || (data.claimedMilestones is list && data.claimedMilestones.size() <= 50)) &&
+             (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 100)) &&
+             isOptString(data, 'equippedBadgeId', 40) &&
+             isOptString(data, 'equippedFrameId', 40) &&
+             isOptString(data, 'equippedTitle', 40) &&
+             (!('doubleCoinsUntilEpoch' in data) || (data.doubleCoinsUntilEpoch is int && data.doubleCoinsUntilEpoch >= 0)) &&
+             (!('spotlightUntilEpoch' in data) || (data.spotlightUntilEpoch is int && data.spotlightUntilEpoch >= 0)) &&
+             (!('aiBoostCredits' in data) || (data.aiBoostCredits is int && data.aiBoostCredits >= 0 && data.aiBoostCredits <= 10000)) &&
+             (!('adFree' in data) || data.adFree is bool) &&
+             (!('adFreePlan' in data) || (data.adFreePlan is string && isValidAdFreePlan(data.adFreePlan))) &&
+             (!('adFreeUntilEpoch' in data) || (data.adFreeUntilEpoch is int && data.adFreeUntilEpoch >= 0)) &&
+             (!('activeThemeId' in data) || (data.activeThemeId is string && isValidThemeId(data.activeThemeId))) &&
+             (!('unlockedThemes' in data) || (data.unlockedThemes is list && data.unlockedThemes.size() <= 20)) &&
+             isValidServerTimestamp(data.createdAt) &&
+             isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidCoinLedgerEntry(data, userId) {
+      return data.userId == userId &&
+             data.type in ['ad_reward', 'store_purchase', 'subscription', 'milestone_bonus', 'crate_reward'] &&
+             data.amount is int && data.amount >= -100000 && data.amount <= 1000 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 200 &&
+             isValidServerTimestamp(data.createdAt);
+    }
+
+    function isValidCommunityPost(data, gameId) {
+      return data.gameId == gameId &&
+             data.authorId == request.auth.uid &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+             data.authorAccountId is string && data.authorAccountId.matches('^[0-9]{9,18}$') &&
+             data.platform is string && isValidPlatform(data.platform) &&
+             data.tag is string && isValidCommunityTag(data.tag) &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 800 &&
+             isValidServerTimestamp(data.createdAt);
+    }
+
+    function isValidPlayerCard(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.accountId is string && data.accountId.matches('^[0-9]{9,18}$') &&
+             (!('accountNumber' in data) || (data.accountNumber is int && data.accountNumber >= 0 && data.accountNumber <= 999999999999)) &&
+             data.preferredPlatform is string && isValidPlatform(data.preferredPlatform) &&
+             isOptString(data, 'lookingForGameId', 128) &&
+             isOptString(data, 'lookingForGameTitle', 200) &&
+             isOptString(data, 'statusNote', 200) &&
+             data.availableToPlay is bool &&
+             isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendshipCreate(data) {
+      return data.participants is list &&
+             data.participants.size() == 2 &&
+             request.auth.uid in data.participants &&
+             data.requesterId == request.auth.uid &&
+             data.recipientId is string &&
+             data.recipientId != request.auth.uid &&
+             isValidId(data.recipientId) &&
+             data.requesterId in data.participants &&
+             data.recipientId in data.participants &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 100 &&
+             data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+             data.requesterAccountId is string && data.requesterAccountId.matches('^[0-9]{9,18}$') &&
+             data.recipientAccountId is string && data.recipientAccountId.matches('^[0-9]{9,18}$') &&
+             data.status == 'pending' &&
+             isValidServerTimestamp(data.createdAt) &&
+             isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidChatRoomCreate(data) {
+      return data.roomType is string && isValidChatRoomType(data.roomType) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isOptString(data, 'description', 240) &&
+             isOptString(data, 'gameTag', 100) &&
+             data.isPublic is bool &&
+             data.memberIds is list &&
+             request.auth.uid in data.memberIds &&
+             data.createdBy == request.auth.uid &&
+             data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+             isOptString(data, 'createdByAccountId', 18) &&
+             isOptString(data, 'peerId', 128) &&
+             isOptString(data, 'peerName', 100) &&
+             isOptString(data, 'peerAccountId', 18) &&
+             isOptString(data, 'lastMessageText', 240) &&
+             isOptString(data, 'lastSenderName', 100) &&
+             (
+               (data.roomType == 'private' && data.isPublic == false && data.memberIds.size() == 2) ||
+               (data.roomType == 'group' && data.memberIds.size() >= 1 && data.memberIds.size() <= 50)
+             ) &&
+             isValidServerTimestamp(data.createdAt) &&
+             isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessageCreate(data, roomId) {
+      return data.roomId == roomId &&
+             data.senderId == request.auth.uid &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             data.senderAccountId is string && data.senderAccountId.matches('^[0-9]{9,18}$') &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             isValidServerTimestamp(data.createdAt);
+    }
+
+    function isValidWishlistItem(data, userId, gameId) {
+      return data.userId == userId &&
+             data.gameId == gameId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80 &&
+             isOptString(data, 'platform', 120) &&
+             (data.salePrice is number) && data.salePrice >= 0 && data.salePrice <= 10000 &&
+             (data.normalPrice is number) && data.normalPrice >= 0 && data.normalPrice <= 10000 &&
+             (data.cheapestEver is number) && data.cheapestEver >= 0 && data.cheapestEver <= 10000 &&
+             (data.savingsPct is number) && data.savingsPct >= 0 && data.savingsPct <= 100 &&
+             (data.metacriticScore is int) && data.metacriticScore >= 0 && data.metacriticScore <= 100 &&
+             (data.steamRatingPct is int) && data.steamRatingPct >= 0 && data.steamRatingPct <= 100 &&
+             isOptString(data, 'thumbUrl', 1000) &&
+             isOptString(data, 'dealUrl', 1500) &&
+             isOptString(data, 'personalNote', 2000) &&
+             isValidServerTimestamp(data.createdAt) &&
+             isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidPriceAlert(data, userId) {
+      return data.userId == userId &&
+             data.gameId is string && isValidId(data.gameId) &&
+             data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 200 &&
+             (data.targetPriceUsd is number) && data.targetPriceUsd >= 0 && data.targetPriceUsd <= 10000 &&
+             (data.minDiscountPercent is int) && data.minDiscountPercent >= 0 && data.minDiscountPercent <= 100 &&
+             data.notifyOnFree is bool &&
+             data.enabled is bool &&
+             (!('lastTriggeredAt' in data) || isValidServerTimestamp(data.lastTriggeredAt)) &&
+             isValidServerTimestamp(data.createdAt) &&
+             isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidClaimedGiveaway(data, userId, giveawayId) {
+      return data.userId == userId &&
+             data.giveawayId == giveawayId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.platforms is string && data.platforms.size() >= 1 && data.platforms.size() <= 200 &&
+             isOptString(data, 'type', 60) &&
+             (data.worthUsd is number) && data.worthUsd >= 0 && data.worthUsd <= 10000 &&
+             data.claimUrl is string && data.claimUrl.size() >= 1 && data.claimUrl.size() <= 1500 &&
+             isOptString(data, 'thumbnail', 1000) &&
+             isValidServerTimestamp(data.claimedAt);
+    }
+
+    function isValidAiSummary(data, userId, gameId) {
+      return data.userId == userId &&
+             data.gameId == gameId &&
+             data.pros is list && data.pros.size() <= 8 && (data.pros.size() == 0 || data.pros[0] is string) &&
+             data.cons is list && data.cons.size() <= 8 && (data.cons.size() == 0 || data.cons[0] is string) &&
+             data.recentSentiment is string && data.recentSentiment.size() >= 1 && data.recentSentiment.size() <= 1000 &&
+             data.verdict is string && data.verdict.size() >= 1 && data.verdict.size() <= 400 &&
+             (data.sentimentScore is int) && data.sentimentScore >= 0 && data.sentimentScore <= 100 &&
+             isValidServerTimestamp(data.generatedAt);
+    }
+
+    // --- Monotonic Sequential Account Counter (first user gets #0) ---
+    match /counters/{counterId} {
+      allow get: if isSignedIn() && counterId == 'accounts';
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       counterId == 'accounts' &&
+                       incoming().keys().hasAll(['nextNumber', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['nextNumber', 'updatedAt']) &&
+                       incoming().nextNumber is int &&
+                       incoming().nextNumber == 1 &&
+                       isValidServerTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       counterId == 'accounts' &&
+                       incoming().keys().hasAll(['nextNumber', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['nextNumber', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['nextNumber', 'updatedAt']) &&
+                       incoming().nextNumber is int &&
+                       existing().nextNumber is int &&
+                       incoming().nextNumber == existing().nextNumber + 1 &&
+                       isValidServerTimestamp(incoming().updatedAt);
+
+      allow delete: if false;
+    }
+
+    // --- Per-Game Community Feed (public to signed-in players, zero PII) ---
+    match /communities/{gameId}/posts/{postId} {
+      allow read: if isSignedIn() && isValidId(gameId);
+
+      allow create: if isSignedIn() &&
+                       isValidId(gameId) &&
+                       isValidId(postId) &&
+                       incoming().keys().hasAll(['gameId', 'authorId', 'authorName', 'authorAccountId', 'platform', 'tag', 'message', 'createdAt']) &&
+                       incoming().keys().hasOnly(['gameId', 'authorId', 'authorName', 'authorAccountId', 'platform', 'tag', 'message', 'createdAt']) &&
+                       isValidCommunityPost(incoming(), gameId);
+
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().authorId == request.auth.uid;
+    }
+
+    // --- Group & Private Chat Rooms (zero email/PII) ---
+    match /chatRooms/{roomId} {
+      allow get: if isSignedIn() &&
+                    (existing().isPublic == true || request.auth.uid in existing().memberIds);
+      allow list: if isSignedIn() &&
+                     (resource.data.isPublic == true || request.auth.uid in resource.data.memberIds);
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       incoming().keys().hasAll(['roomType', 'name', 'isPublic', 'memberIds', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['roomType', 'name', 'description', 'gameTag', 'isPublic', 'memberIds', 'createdBy', 'createdByName', 'createdByAccountId', 'peerId', 'peerName', 'peerAccountId', 'lastMessageText', 'lastSenderName', 'createdAt', 'updatedAt']) &&
+                       isValidChatRoomCreate(incoming());
+
+      allow update: if isSignedIn() && (
+        // Join a public group chat
+        (
+          existing().roomType == 'group' &&
+          existing().isPublic == true &&
+          !(request.auth.uid in existing().memberIds) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt']) &&
+          incoming().memberIds is list &&
+          incoming().memberIds.size() == existing().memberIds.size() + 1 &&
+          incoming().memberIds.size() <= 50 &&
+          incoming().memberIds.hasAll(existing().memberIds) &&
+          request.auth.uid in incoming().memberIds &&
+          isValidServerTimestamp(incoming().updatedAt)
+        ) ||
+        // Leave a group chat
+        (
+          existing().roomType == 'group' &&
+          request.auth.uid in existing().memberIds &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt']) &&
+          incoming().memberIds is list &&
+          incoming().memberIds.size() == existing().memberIds.size() - 1 &&
+          !(request.auth.uid in incoming().memberIds) &&
+          isValidServerTimestamp(incoming().updatedAt)
+        ) ||
+        // Update last message preview (member or public group chatter)
+        (
+          (request.auth.uid in existing().memberIds || (existing().roomType == 'group' && existing().isPublic == true)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastSenderName', 'updatedAt']) &&
+          isOptString(incoming(), 'lastMessageText', 240) &&
+          isOptString(incoming(), 'lastSenderName', 100) &&
+          isValidServerTimestamp(incoming().updatedAt)
+        ) ||
+        // Group creator updates metadata or invites members
+        (
+          existing().roomType == 'group' &&
+          existing().createdBy == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'gameTag', 'memberIds', 'updatedAt']) &&
+          incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+          isOptString(incoming(), 'description', 240) &&
+          isOptString(incoming(), 'gameTag', 100) &&
+          incoming().memberIds is list && incoming().memberIds.size() >= 1 && incoming().memberIds.size() <= 50 &&
+          isValidServerTimestamp(incoming().updatedAt)
+        )
+      );
+
+      allow delete: if isSignedIn() && (
+        (existing().roomType == 'group' && existing().createdBy == request.auth.uid) ||
+        (existing().roomType == 'private' && request.auth.uid in existing().memberIds)
+      );
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isValidId(roomId) && isChatRoomReadable(roomId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         isChatRoomWritable(roomId) &&
+                         incoming().keys().hasAll(['roomId', 'senderId', 'senderName', 'senderAccountId', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'senderId', 'senderName', 'senderAccountId', 'text', 'createdAt']) &&
+                         isValidChatMessageCreate(incoming(), roomId);
+
+        allow update: if false;
+        allow delete: if isSignedIn() && existing().senderId == request.auth.uid;
+      }
+    }
+
+    // --- Opt-in Public Player Directory (random matchmaking, zero email/PII) ---
+    match /players/{userId} {
+      allow read: if isSignedIn();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'accountId', 'preferredPlatform', 'availableToPlay', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'accountId', 'accountNumber', 'preferredPlatform', 'lookingForGameId', 'lookingForGameTitle', 'statusNote', 'availableToPlay', 'updatedAt']) &&
+                       isValidPlayerCard(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'accountId', 'accountNumber', 'preferredPlatform', 'lookingForGameId', 'lookingForGameTitle', 'statusNote', 'availableToPlay', 'updatedAt']) &&
+                       isValidPlayerCard(incoming(), userId) &&
+                       incoming().userId == existing().userId;
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- Friend Requests & Accepted Friendships (participant-scoped) ---
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() &&
+                    (request.auth.uid == existing().requesterId || request.auth.uid == existing().recipientId);
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.participants;
+
+      allow create: if isSignedIn() &&
+                       isValidId(pairId) &&
+                       incoming().keys().hasAll(['participants', 'requesterId', 'recipientId', 'requesterName', 'recipientName', 'requesterAccountId', 'recipientAccountId', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participants', 'requesterId', 'recipientId', 'requesterName', 'recipientName', 'requesterAccountId', 'recipientAccountId', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidFriendshipCreate(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == existing().recipientId &&
+                       existing().status == 'pending' &&
+                       incoming().status == 'accepted' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       isValidServerTimestamp(incoming().updatedAt);
+
+      allow delete: if isSignedIn() &&
+                       (request.auth.uid == existing().requesterId || request.auth.uid == existing().recipientId);
+    }
+
+    // --- Private Owner-Only User Collections ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'preferredRegion', 'totalSavedUsd', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'accountNumber', 'accountId', 'email', 'photoUrl', 'preferredRegion', 'totalSavedUsd', 'coinBalance', 'totalAdsWatched', 'dailyAdsWatched', 'lastAdDayKey', 'claimedMilestones', 'unlockedItems', 'equippedBadgeId', 'equippedFrameId', 'equippedTitle', 'doubleCoinsUntilEpoch', 'spotlightUntilEpoch', 'aiBoostCredits', 'adFree', 'adFreePlan', 'adFreeUntilEpoch', 'activeThemeId', 'unlockedThemes', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accountNumber', 'accountId', 'email', 'photoUrl', 'preferredRegion', 'totalSavedUsd', 'coinBalance', 'totalAdsWatched', 'dailyAdsWatched', 'lastAdDayKey', 'claimedMilestones', 'unlockedItems', 'equippedBadgeId', 'equippedFrameId', 'equippedTitle', 'doubleCoinsUntilEpoch', 'spotlightUntilEpoch', 'aiBoostCredits', 'adFree', 'adFreePlan', 'adFreeUntilEpoch', 'activeThemeId', 'unlockedThemes', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Immutable Coin Ledger Subcollection
+      match /coinLedger/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll(['userId', 'type', 'amount', 'description', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'type', 'amount', 'description', 'createdAt']) &&
+                         isValidCoinLedgerEntry(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // Wishlist Subcollection
+      match /wishlist/{gameId} {
+        allow get: if isOwner(userId) && isValidId(gameId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(gameId) &&
+                         incoming().keys().hasAll(['userId', 'gameId', 'title', 'storeName', 'salePrice', 'normalPrice', 'cheapestEver', 'savingsPct', 'metacriticScore', 'steamRatingPct', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'gameId', 'title', 'storeName', 'platform', 'salePrice', 'normalPrice', 'cheapestEver', 'savingsPct', 'metacriticScore', 'steamRatingPct', 'thumbUrl', 'dealUrl', 'personalNote', 'createdAt', 'updatedAt']) &&
+                         isValidWishlistItem(incoming(), userId, gameId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(gameId) &&
+                         isValidWishlistItem(incoming(), userId, gameId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().gameId == existing().gameId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['storeName', 'platform', 'salePrice', 'normalPrice', 'cheapestEver', 'savingsPct', 'metacriticScore', 'steamRatingPct', 'thumbUrl', 'dealUrl', 'personalNote', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(gameId);
+      }
+
+      // Alerts Subcollection
+      match /alerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(alertId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(alertId) &&
+                         incoming().keys().hasAll(['userId', 'gameId', 'gameTitle', 'targetPriceUsd', 'minDiscountPercent', 'notifyOnFree', 'enabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'gameId', 'gameTitle', 'targetPriceUsd', 'minDiscountPercent', 'notifyOnFree', 'enabled', 'lastTriggeredAt', 'createdAt', 'updatedAt']) &&
+                         isValidPriceAlert(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(alertId) &&
+                         isValidPriceAlert(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().gameId == existing().gameId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['targetPriceUsd', 'minDiscountPercent', 'notifyOnFree', 'enabled', 'lastTriggeredAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(alertId);
+      }
+
+      // Claimed Free Giveaways Subcollection
+      match /claimed/{giveawayId} {
+        allow get: if isOwner(userId) && isValidId(giveawayId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(giveawayId) &&
+                         incoming().keys().hasAll(['userId', 'giveawayId', 'title', 'platforms', 'worthUsd', 'claimUrl', 'claimedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'giveawayId', 'title', 'platforms', 'type', 'worthUsd', 'claimUrl', 'thumbnail', 'claimedAt']) &&
+                         isValidClaimedGiveaway(incoming(), userId, giveawayId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(giveawayId);
+      }
+
+      // AI Sentiment Summaries Subcollection
+      match /aiSummaries/{gameId} {
+        allow get: if isOwner(userId) && isValidId(gameId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(gameId) &&
+                         incoming().keys().hasAll(['userId', 'gameId', 'pros', 'cons', 'recentSentiment', 'verdict', 'sentimentScore', 'generatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'gameId', 'pros', 'cons', 'recentSentiment', 'verdict', 'sentimentScore', 'generatedAt']) &&
+                         isValidAiSummary(incoming(), userId, gameId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(gameId) &&
+                         isValidAiSummary(incoming(), userId, gameId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().gameId == existing().gameId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['pros', 'cons', 'recentSentiment', 'verdict', 'sentimentScore', 'generatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(gameId);
+      }
+    }
+  }
+}

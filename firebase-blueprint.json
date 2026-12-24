@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated omegame user preferences, sequential account number, and cumulative free-game savings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in profile header." },
+        "accountNumber": { "type": "integer", "description": "Zero-based sequential account number (0, 1, 2, 3...)." },
+        "accountId": { "type": "string", "description": "Zero-padded 9-digit sequential account ID (000000000, 000000001, 000000002...)." },
+        "email": { "type": "string", "description": "Optional Google account email (owner-only)." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "preferredRegion": { "type": "string", "enum": ["USD", "EUR", "GBP", "INR"], "description": "Currency/region code for price displays." },
+        "totalSavedUsd": { "type": "number", "description": "Cumulative USD retail value of claimed free games." },
+        "coinBalance": { "type": "integer", "description": "Coins earned strictly by watching rewarded ads." },
+        "totalAdsWatched": { "type": "integer", "description": "Cumulative completed rewarded ad views." },
+        "dailyAdsWatched": { "type": "integer", "description": "Rewarded ads watched on lastAdDayKey." },
+        "lastAdDayKey": { "type": "string", "description": "Calendar day key YYYY-MM-DD for daily ad goals." },
+        "claimedMilestones": { "type": "array", "description": "IDs of claimed daily/lifetime ad milestones." },
+        "unlockedItems": { "type": "array", "description": "Unlocked cosmetic badges, titles, and frames." },
+        "equippedBadgeId": { "type": "string", "description": "Active profile badge ID." },
+        "equippedFrameId": { "type": "string", "description": "Active avatar frame ID." },
+        "equippedTitle": { "type": "string", "description": "Active player title text." },
+        "doubleCoinsUntilEpoch": { "type": "integer", "description": "Epoch millis until 2x rewarded ad coin boost expires." },
+        "spotlightUntilEpoch": { "type": "integer", "description": "Epoch millis until Random Friend Finder spotlight expires." },
+        "aiBoostCredits": { "type": "integer", "description": "Bonus AI squad priority match tickets." },
+        "adFree": { "type": "boolean", "description": "Whether banner ads are currently removed for this account." },
+        "adFreePlan": { "type": "string", "enum": ["none", "coin_30d", "monthly", "yearly", "lifetime"] },
+        "adFreeUntilEpoch": { "type": "integer", "description": "Epoch millis when temporary ad-free pass expires (0 for lifetime/none)." },
+        "activeThemeId": { "type": "string", "enum": ["mint", "steel", "amber", "crimson", "slate_light", "emerald", "cobalt", "copper", "mono"] },
+        "unlockedThemes": { "type": "array", "description": "List of theme IDs owned by the user." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "preferredRegion", "totalSavedUsd", "createdAt", "updatedAt"]
+    },
+    "CoinLedgerEntry": {
+      "title": "CoinLedgerEntry",
+      "description": "Immutable audit record of coins earned from watching ads or spent in the Store.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["ad_reward", "store_purchase", "subscription", "milestone_bonus", "crate_reward"] },
+        "amount": { "type": "integer" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "amount", "description", "createdAt"]
+    },
+    "AccountCounter": {
+      "title": "AccountCounter",
+      "description": "Atomic monotonic counter allocating sequential zero-based account numbers (first user gets 0).",
+      "type": "object",
+      "properties": {
+        "nextNumber": { "type": "integer", "description": "Next sequential account number to allocate (starts at 1 after #0 is assigned)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["nextNumber", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Public per-game community message, tip, review, or LFG post. Contains zero email/PII.",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAccountId": { "type": "string" },
+        "platform": { "type": "string", "enum": ["PC", "PS5", "Xbox", "Switch", "Mobile", "Cross-Play"] },
+        "tag": { "type": "string", "enum": ["LFG", "Tip", "Squad", "Review"] },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["gameId", "authorId", "authorName", "authorAccountId", "platform", "tag", "message", "createdAt"]
+    },
+    "PlayerCard": {
+      "title": "PlayerCard",
+      "description": "Opt-in public player card for random matchmaking and friend discovery. Contains zero email/PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountNumber": { "type": "integer" },
+        "preferredPlatform": { "type": "string", "enum": ["PC", "PS5", "Xbox", "Switch", "Mobile", "Cross-Play"] },
+        "lookingForGameId": { "type": "string" },
+        "lookingForGameTitle": { "type": "string" },
+        "statusNote": { "type": "string" },
+        "availableToPlay": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "displayName", "accountId", "preferredPlatform", "availableToPlay", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Player-to-player friend request or accepted friendship keyed by deterministic minUid_maxUid.",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array", "description": "Two-element array [requesterId, recipientId] used for scoped queries." },
+        "requesterId": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "requesterAccountId": { "type": "string" },
+        "recipientAccountId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["participants", "requesterId", "recipientId", "requesterName", "recipientName", "requesterAccountId", "recipientAccountId", "status", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Public/private community group chat or 1-on-1 private direct message room (zero email/PII).",
+      "type": "object",
+      "properties": {
+        "roomType": { "type": "string", "enum": ["group", "private"] },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "gameTag": { "type": "string" },
+        "isPublic": { "type": "boolean" },
+        "memberIds": { "type": "array" },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdByAccountId": { "type": "string" },
+        "peerId": { "type": "string" },
+        "peerName": { "type": "string" },
+        "peerAccountId": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastSenderName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomType", "name", "isPublic", "memberIds", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Immutable message inside a group or private chat room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAccountId": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "senderId", "senderName", "senderAccountId", "text", "createdAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Saved game with latest price snapshot, ratings, and personal note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gameId": { "type": "string" },
+        "title": { "type": "string" },
+        "storeName": { "type": "string" },
+        "platform": { "type": "string" },
+        "salePrice": { "type": "number" },
+        "normalPrice": { "type": "number" },
+        "cheapestEver": { "type": "number" },
+        "savingsPct": { "type": "number" },
+        "metacriticScore": { "type": "integer" },
+        "steamRatingPct": { "type": "integer" },
+        "thumbUrl": { "type": "string" },
+        "dealUrl": { "type": "string" },
+        "personalNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "gameId", "title", "storeName", "salePrice", "normalPrice", "cheapestEver", "savingsPct", "metacriticScore", "steamRatingPct", "createdAt", "updatedAt"]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "User-defined price drop or free-claim alert rule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gameId": { "type": "string" },
+        "gameTitle": { "type": "string" },
+        "targetPriceUsd": { "type": "number" },
+        "minDiscountPercent": { "type": "integer" },
+        "notifyOnFree": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "lastTriggeredAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "gameId", "gameTitle", "targetPriceUsd", "minDiscountPercent", "notifyOnFree", "enabled", "createdAt", "updatedAt"]
+    },
+    "ClaimedGiveaway": {
+      "title": "ClaimedGiveaway",
+      "description": "Record of a limited-time free premium game claimed by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "giveawayId": { "type": "string" },
+        "title": { "type": "string" },
+        "platforms": { "type": "string" },
+        "type": { "type": "string" },
+        "worthUsd": { "type": "number" },
+        "claimUrl": { "type": "string" },
+        "thumbnail": { "type": "string" },
+        "claimedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "giveawayId", "title", "platforms", "worthUsd", "claimUrl", "claimedAt"]
+    },
+    "AiSentimentSummary": {
+      "title": "AiSentimentSummary",
+      "description": "Cached AI-generated Pros, Cons, and Recent Player Sentiment summary for a game.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gameId": { "type": "string" },
+        "pros": { "type": "array" },
+        "cons": { "type": "array" },
+        "recentSentiment": { "type": "string" },
+        "verdict": { "type": "string" },
+        "sentimentScore": { "type": "integer" },
+        "generatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "gameId", "pros", "cons", "recentSentiment", "verdict", "sentimentScore", "generatedAt"]
+    }
+  },
+  "firestore": {
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/AccountCounter" },
+      "description": "Monotonic sequential account number counter."
+    },
+    "/communities/{gameId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Per-game community posts and LFG messages."
+    },
+    "/chatRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Public/private group chats and 1-on-1 direct message rooms."
+    },
+    "/chatRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Immutable chat messages inside a room."
+    },
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerCard" },
+      "description": "Opt-in public player cards for random friend matching (no PII)."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Participant-scoped friend requests and accepted friendships."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and savings counter."
+    },
+    "/users/{userId}/wishlist/{gameId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Owner-only wishlist items synced with offline Room cache."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "Owner-only price-drop and free-game alert rules."
+    },
+    "/users/{userId}/claimed/{giveawayId}": {
+      "schema": { "$ref": "#/entities/ClaimedGiveaway" },
+      "description": "Owner-only ledger of claimed free premium games."
+    },
+    "/users/{userId}/aiSummaries/{gameId}": {
+      "schema": { "$ref": "#/entities/AiSentimentSummary" },
+      "description": "Owner-only cached AI review sentiment summaries."
+    }
+  }
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">omegame</string>
+    <string name="attribution_gamerpower">Free game drops powered by GamerPower.com</string>
+    <string name="attribution_cheapshark">PC price comparison powered by CheapShark</string>
+</resources>
